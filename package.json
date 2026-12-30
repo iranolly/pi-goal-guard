@@ -1,0 +1,39 @@
+{
+  "name": "pi-goal-guard",
+  "version": "1.0.0",
+  "description": "Goal Guard: a Pi extension that keeps per-session task goals and injects a one-shot corrective reminder when a reply is independently reviewed as drifting.",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "goal-guard",
+    "session-guard"
+  ],
+  "license": "MIT",
+  "author": "iranolly",
+  "homepage": "https://github.com/iranolly/pi-goal-guard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iranolly/pi-goal-guard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/iranolly/pi-goal-guard/issues"
+  },
+  "engines": {
+    "node": ">=22.6"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/goal-guard.ts"
+    ]
+  },
+  "files": [
+    "extensions",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*"
+  }
+}
