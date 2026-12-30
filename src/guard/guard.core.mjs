@@ -10,7 +10,7 @@ import { recordError, readSessionDiagnostics, readLastError, logPath, sanitizeDi
 
 export const MARKER = "[Goal fact]";
 export const PRODUCT = "goal-guard";
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 const LIMITS = Object.freeze({
   goal: 300,
@@ -83,27 +83,55 @@ function isInt(v, min, max) {
 
 // ---------- config ----------
 
+function parseModelRef(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.provider !== "string" || typeof raw.model !== "string") return null;
+  const provider = raw.provider.trim();
+  const model = raw.model.trim();
+  if (!provider || !model || provider.length > 200 || model.length > 200) return null;
+  if (CONTROL_RE.test(provider) || CONTROL_RE.test(model)) return null;
+  return { provider, model };
+}
+
 export function validateConfig(raw, root) {
-  const invalid = { valid: false, enabled: false };
-  if (!isPlainObject(raw)) return invalid;
-  if (raw.schema !== 1) return invalid;
-  if (typeof raw.root !== "string" || raw.root.length === 0 || raw.root.length > 4096) return invalid;
-  if (!samePath(raw.root, root)) return invalid;
-  if (typeof raw.epoch !== "string" || raw.epoch.length === 0 || raw.epoch.length > 128 || CONTROL_RE.test(raw.epoch)) return invalid;
+  const invalid = (error) => ({ valid: false, enabled: false, error });
+  if (!isPlainObject(raw)) return invalid("config_schema_invalid");
+  if (raw.schema !== 1) return invalid("config_schema_invalid");
+  if (typeof raw.root !== "string" || raw.root.length === 0 || raw.root.length > 4096) return invalid("config_root_invalid");
+  if (!samePath(raw.root, root)) return invalid("config_root_mismatch");
+  if (typeof raw.epoch !== "string" || raw.epoch.length === 0 || raw.epoch.length > 128 || CONTROL_RE.test(raw.epoch)) return invalid("config_epoch_invalid");
   const guard = raw.guard;
-  if (!isPlainObject(guard)) return invalid;
-  if (typeof guard.enabled !== "boolean") return invalid;
-  if (guard.enabled !== true) return { valid: true, enabled: false, epoch: raw.epoch, root: path.resolve(root) };
-  if (!isInt(guard.every, 1, 100)) return invalid;
-  if (!isInt(guard.threshold, 0, 100)) return invalid;
-  if (!isPlainObject(guard.allow) || !Array.isArray(guard.allow.sessions)) return invalid;
+  if (!isPlainObject(guard)) return invalid("config_guard_invalid");
+  if (typeof guard.enabled !== "boolean") return invalid("config_guard_invalid");
+  let models = null;
+  if (raw.models !== undefined) {
+    if (!isPlainObject(raw.models)) return invalid("config_models_invalid");
+    models = {};
+    if (raw.models.review !== undefined) {
+      const review = parseModelRef(raw.models.review);
+      if (!review) return invalid("config_review_model_invalid");
+      models.review = review;
+    }
+    if (raw.models.decision !== undefined) {
+      const decision = parseModelRef(raw.models.decision);
+      if (!decision) return invalid("config_decision_model_invalid");
+      models.decision = decision;
+    }
+  }
+  if (guard.enabled !== true) {
+    return { valid: true, enabled: false, epoch: raw.epoch, root: path.resolve(root), models };
+  }
+  if (!models || !models.review) return invalid("config_review_model_missing");
+  if (!isInt(guard.every, 1, 100)) return invalid("config_every_invalid");
+  if (!isInt(guard.threshold, 0, 100)) return invalid("config_threshold_invalid");
+  if (!isPlainObject(guard.allow) || !Array.isArray(guard.allow.sessions)) return invalid("config_allow_invalid");
   const sessions = [];
   for (const item of guard.allow.sessions) {
     if (item === "*") {
       sessions.push("*");
       continue;
     }
-    if (!safeSid(item)) return invalid;
+    if (!safeSid(item)) return invalid("config_allow_invalid");
     sessions.push(item);
   }
   return {
@@ -114,20 +142,27 @@ export function validateConfig(raw, root) {
     every: guard.every,
     threshold: guard.threshold,
     sessions,
+    models,
   };
 }
 
 export function loadConfig(root) {
+  const file = path.join(root, ".pi", "goal-guard", "config.json");
+  let stat;
   try {
-    const file = path.join(root, ".pi", "goal-guard", "config.json");
-    const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size > LIMITS.configBytes) return { valid: false, enabled: false };
-    const text = fs.readFileSync(file, "utf8");
-    const raw = JSON.parse(text);
-    return validateConfig(raw, root);
-  } catch {
-    return { valid: false, enabled: false };
+    stat = fs.statSync(file);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return { valid: false, enabled: false, error: "config_missing" };
+    return { valid: false, enabled: false, error: "config_unreadable" };
   }
+  if (!stat.isFile() || stat.size > LIMITS.configBytes) return { valid: false, enabled: false, error: "config_unreadable" };
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return { valid: false, enabled: false, error: "config_json_invalid" };
+  }
+  return validateConfig(raw, root);
 }
 
 function isAllowed(cfg, sid) {
@@ -441,6 +476,61 @@ function sidOf(ctx) {
   } catch {
     return null;
   }
+}
+
+function modelAvailableIn(registry, ref, kind) {
+  if (!ref) return null;
+  if (!registry) return false;
+  try {
+    if (kind === "classifier") {
+      let m = null;
+      if (typeof registry.findOfType === "function") {
+        try { m = registry.findOfType("classifier", ref.provider, ref.model) || null; } catch { m = null; }
+      }
+      if (!m && typeof registry.getModelOfType === "function") {
+        try { m = registry.getModelOfType("classifier", ref.provider, ref.model) || null; } catch { m = null; }
+      }
+      if (!m && typeof registry.find === "function") m = registry.find(ref.provider, ref.model) || null;
+      if (!m || m.type !== "classifier") return false;
+      if (typeof registry.hasConfiguredAuth === "function") {
+        try { if (registry.hasConfiguredAuth(m) === false) return false; } catch { /* ignore */ }
+      }
+      return true;
+    }
+    let m = typeof registry.find === "function" ? registry.find(ref.provider, ref.model) : null;
+    if (!m && typeof registry.getProvider === "function") {
+      try {
+        const provider = registry.getProvider(ref.provider);
+        const all = provider && typeof provider.getAllModels === "function" ? provider.getAllModels() : [];
+        m = Array.isArray(all) ? all.find((x) => x && x.provider === ref.provider && x.id === ref.model) : null;
+      } catch { /* ignore */ }
+    }
+    if (!m || (m.type !== undefined && m.type !== "chat")) return false;
+    if (typeof registry.hasConfiguredAuth === "function") {
+      try { if (registry.hasConfiguredAuth(m) === false) return false; } catch { /* ignore */ }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setupHint(cfg, availability, sid) {
+  if (!cfg.valid) {
+    if (cfg.error === "config_missing") {
+      return "未找到 .pi/goal-guard/config.json：请复制 examples/config.example.json 到该路径，填写 root、epoch、guard 与 models.review（可选 models.decision），详见 README。";
+    }
+    return `配置无效（${cfg.error || "config_invalid"}）：请检查 .pi/goal-guard/config.json 的 root/epoch/guard/models；models.review 必填并指向 Pi 中可用的聊天模型，models.decision 可选并指向 Pi 的 classifier/decision 模型。`;
+  }
+  if (cfg.enabled !== true) return "配置有效但 guard.enabled=false；改为 true 并重新加载会话后启用。";
+  if (cfg.models && cfg.models.review && availability.review === false) {
+    return `models.review 不可用（${cfg.models.review.provider}/${cfg.models.review.model}）：请先在 Pi 中配置该 provider、模型和凭据（/login 或 models.json），或修改 config.json。`;
+  }
+  if (cfg.models && cfg.models.decision && availability.decision === false) {
+    return `models.decision 不可用（${cfg.models.decision.provider}/${cfg.models.decision.model}）：请在 Pi 中配置对应的 classifier 模型及凭据（/login、环境变量或 models.json 的 type:"classifier" 条目），或删除 models.decision 以改用 models.review 初筛。`;
+  }
+  if (!isAllowed(cfg, sid)) return '当前会话不在 guard.allow.sessions 中；确认隐私范围后把会话 id（或 "*"）加入 config.json。';
+  return null;
 }
 
 export function createGoalGuard({ root, screen, maintain, incoming, judgeEnd, review } = {}) {
@@ -1503,13 +1593,21 @@ export function createGoalGuard({ root, screen, maintain, incoming, judgeEnd, re
   function status(ctx) {
     const sid = sidOf(ctx);
     const cfg = loadConfig(ROOT);
+    const availability = {
+      review: modelAvailableIn(ctx && ctx.modelRegistry, cfg.models && cfg.models.review, "chat"),
+      decision: modelAvailableIn(ctx && ctx.modelRegistry, cfg.models && cfg.models.decision, "classifier"),
+    };
     const base = {
       product: PRODUCT,
       version: VERSION,
       configValid: cfg.valid === true,
+      configError: cfg.valid ? null : (cfg.error || "config_invalid"),
       enabled: cfg.valid === true && cfg.enabled === true,
       session: Boolean(sid),
       allowed: false,
+      models: cfg.models || null,
+      modelAvailability: availability,
+      setupHint: setupHint(cfg, availability, sid),
       state: "noop",
       goal: null,
       decisions: [],

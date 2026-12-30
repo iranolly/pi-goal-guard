@@ -17,6 +17,11 @@ const KNOWN_CODES = new Set([
   "judge_unavailable", "judge_error", "incoming_material_invalid", "incoming_response_invalid",
   "invalid_screen_score", "invalid_maintain_checks", "invalid_checks", "error_disarmed", "disarmed",
   "aborted", "timeout", "transport_error", "network_error", "parse_error", "schema_error", "auth_error",
+  "review_model_unavailable", "review_model_invalid", "review_model_auth_missing", "review_model_selection_invalid",
+  "model_config_invalid", "config_missing", "config_unreadable", "config_json_invalid", "config_schema_invalid",
+  "config_root_invalid", "config_root_mismatch", "config_epoch_invalid", "config_guard_invalid",
+  "config_models_invalid", "config_review_model_invalid", "config_review_model_missing",
+  "config_decision_model_invalid", "config_every_invalid", "config_threshold_invalid", "config_allow_invalid",
   "config_invalid", "not_allowed", "unrecoverable", "unrecognized_error",
 ]);
 const RECOVERABLE_CODES = new Set([
@@ -26,6 +31,7 @@ const RECOVERABLE_CODES = new Set([
   "review_invalid_json", "judge_response_invalid", "judge_material_invalid", "judge_unavailable",
   "judge_error", "incoming_material_invalid", "incoming_response_invalid", "invalid_screen_score",
   "invalid_checks", "timeout", "transport_error", "network_error", "parse_error", "schema_error",
+  "review_model_unavailable", "review_model_auth_missing",
 ]);
 const AUTH_CODES = new Set(["auth_error", "unauthorized", "forbidden", "401", "403"]);
 const UNRECOVERABLE_CODES = new Set(["config_invalid", "not_allowed", "unrecoverable", "auth_error"]);

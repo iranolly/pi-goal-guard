@@ -2,8 +2,14 @@
 // Config-driven per project root (<cwd>/.pi/goal-guard/config.json); state lives under
 // <cwd>/.pi/goal-guard/state/sessions/. No config or disabled config = no-op.
 import path from "node:path";
-import { createGoalGuard, PRODUCT, VERSION } from "./guard.core.mjs";
-import { screen, maintain, incoming, judgeEnd, review } from "../shared/review.ts";
+import { createGoalGuard, loadConfig, PRODUCT, VERSION } from "./guard.core.mjs";
+import {
+  screen as screenTransport,
+  maintain as maintainTransport,
+  incoming as incomingTransport,
+  judgeEnd as judgeEndTransport,
+  review as reviewTransport,
+} from "../shared/review.ts";
 
 const INSTALLED = Symbol.for("pi.goal-guard.v1");
 
@@ -27,6 +33,27 @@ export default function goalGuard(pi: any): void {
   if (!pi || pi[INSTALLED]) return;
   const engines = new Map<string, any>();
 
+  function selectionFor(root: string, role: "screen" | "review"): any {
+    const cfg: any = loadConfig(root);
+    if (!cfg || cfg.valid !== true || !cfg.models) {
+      const err: any = new Error("model_config_invalid");
+      err.code = "model_config_invalid";
+      throw err;
+    }
+    if (role === "screen") {
+      if (cfg.models.decision) {
+        return { provider: cfg.models.decision.provider, model: cfg.models.decision.model, kind: "classifier" };
+      }
+      return { provider: cfg.models.review.provider, model: cfg.models.review.model, kind: "chat" };
+    }
+    if (!cfg.models.review) {
+      const err: any = new Error("model_config_invalid");
+      err.code = "model_config_invalid";
+      throw err;
+    }
+    return { provider: cfg.models.review.provider, model: cfg.models.review.model, kind: "chat" };
+  }
+
   function engineFor(ctx: any): any {
     const root = rootOf(ctx);
     if (!root) return null;
@@ -34,7 +61,19 @@ export default function goalGuard(pi: any): void {
     if (existing) return existing;
     let engine: any;
     try {
-      engine = createGoalGuard({ root, screen, maintain, incoming, judgeEnd, review });
+      engine = createGoalGuard({
+        root,
+        screen: (registry: any, material: any, signal?: any) =>
+          screenTransport(registry, material, signal, selectionFor(root, "screen")),
+        review: (registry: any, material: any, signal?: any) =>
+          reviewTransport(registry, material, signal, selectionFor(root, "review")),
+        maintain: (registry: any, material: any, signal?: any) =>
+          maintainTransport(registry, material, signal, selectionFor(root, "review")),
+        incoming: (registry: any, material: any, signal?: any) =>
+          incomingTransport(registry, material, signal, selectionFor(root, "review")),
+        judgeEnd: (registry: any, material: any, signal?: any) =>
+          judgeEndTransport(registry, material, signal, selectionFor(root, "review")),
+      });
     } catch {
       return null;
     }
@@ -45,7 +84,7 @@ export default function goalGuard(pi: any): void {
   pi[INSTALLED] = { engines };
 
   pi.registerCommand("goalguard-status", {
-    description: "Goal Guard：查看本地状态（不含用户/答文原文，不外发）",
+    description: "Goal Guard：查看本地状态、配置错误与模型可用性提示（不含用户/答文原文，不外发）",
     handler: async (_args: string, ctx: any) => {
       try {
         const engine = engineFor(ctx);

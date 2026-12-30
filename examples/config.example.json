@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "root": "F:/path/to/your/project",
+  "epoch": "replace-with-any-random-hex-string",
+  "guard": {
+    "enabled": true,
+    "every": 1,
+    "threshold": 50,
+    "allow": {
+      "sessions": ["*"]
+    }
+  },
+  "models": {
+    "review": {
+      "provider": "your-chat-provider",
+      "model": "your-chat-model"
+    },
+    "decision": {
+      "provider": "your-classifier-provider",
+      "model": "your-classifier-model"
+    }
+  }
+}
