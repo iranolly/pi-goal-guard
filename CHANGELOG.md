@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 - 2026-12-30
+
+- 新增 `/goalguard-doctor`：用简短可读文本检查配置文件、Guard 开关、`models.review`/`models.decision` 可用性与当前会话白名单，并给出下一步修复建议（不发外部请求、不读取或输出密钥/原文）。
+- README 增加同 provider 复用密钥的 classifier 配置示例：在已有 provider 的 `models` 中追加 `type: "classifier"` 条目并通过模型级 `baseUrl` 指向 System One 的 `/v1` 地址，无需复制 `apiKey`。
+- README 明确升级注意事项：1.0.x 配置需添加 `models.review`；从旧内部 Guard 迁移时应停用旧扩展，避免重复加载。
+- 已用真实 Pi RPC 验证 `/goalguard-doctor` 在配置缺失时的输出；其余配置/模型可用性诊断与既有 `/goalguard-status` 输出在本地安装后复验。
+
 ## 1.1.0 - 2026-12-30
 
 - 模型全部改为配置文件驱动：`config.json` 的 `models.review`（启用时必填，Pi 聊天模型）与 `models.decision`（可选，Pi classifier/decision 模型）；省略 `models.decision` 时改用 `models.review` 聊天模型做 JSON 初筛。

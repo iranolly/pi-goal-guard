@@ -1,6 +1,6 @@
 {
   "name": "pi-goal-guard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Goal Guard: a Pi extension that keeps per-session task goals and injects a one-shot corrective reminder when a reply is independently reviewed as drifting.",
   "keywords": [
     "pi-package",

@@ -29,6 +29,34 @@ function rootOf(ctx: any): string | null {
   try { return path.resolve(process.cwd()); } catch { return null; }
 }
 
+function availabilityText(value: boolean | null | undefined): string {
+  if (value === true) return "可用（Pi 中已发现且已配置认证）";
+  if (value === false) return "不可用（模型缺失或未配置认证）";
+  return "未配置";
+}
+
+function formatDoctor(status: any): string {
+  const lines: string[] = [];
+  lines.push(`Goal Guard ${status.version || ""} 配置检查`);
+  lines.push(`- 配置文件: ${status.configValid ? "有效" : `无效${status.configError ? ` (${status.configError})` : ""}`}`);
+  lines.push(`- Guard 状态: ${status.enabled ? "已启用" : "未启用"}`);
+  const review = status.models && status.models.review;
+  const decision = status.models && status.models.decision;
+  const availability = status.modelAvailability || {};
+  if (review) lines.push(`- 复核/维护模型: ${review.provider}/${review.model} — ${availabilityText(availability.review)}`);
+  else lines.push("- 复核/维护模型: 未配置");
+  if (decision) lines.push(`- 初筛决策模型: ${decision.provider}/${decision.model} — ${availabilityText(availability.decision)}`);
+  else lines.push("- 初筛决策模型: 未配置（改用复核/维护模型做聊天 JSON 初筛）");
+  if (status.configValid && status.enabled) {
+    lines.push(`- 当前会话: ${status.allowed ? "允许" : "不在 guard.allow.sessions 中"}`);
+  }
+  if (status.counts && typeof status.counts.errors === "number") {
+    lines.push(`- 会话状态: errors=${status.counts.errors}, disarmed=${status.disarmed === true ? "true" : "false"}`);
+  }
+  lines.push(status.setupHint ? `- 下一步: ${status.setupHint}` : "- 结论: 配置与模型检查通过；无需操作。");
+  return lines.join("\n");
+}
+
 export default function goalGuard(pi: any): void {
   if (!pi || pi[INSTALLED]) return;
   const engines = new Map<string, any>();
@@ -92,6 +120,19 @@ export default function goalGuard(pi: any): void {
         safeNotify(ctx, `GOALGUARD-STATUS ${JSON.stringify(engine.status(ctx))}`, "info");
       } catch {
         safeNotify(ctx, "GOALGUARD-STATUS 不可用", "warning");
+      }
+    },
+  });
+
+  pi.registerCommand("goalguard-doctor", {
+    description: "Goal Guard：用可读文本检查配置与模型可用性（不发外部请求）",
+    handler: async (_args: string, ctx: any) => {
+      try {
+        const engine = engineFor(ctx);
+        if (!engine) throw new Error("unavailable");
+        safeNotify(ctx, formatDoctor(engine.status(ctx)), "info");
+      } catch {
+        safeNotify(ctx, "GOALGUARD-DOCTOR 不可用", "warning");
       }
     },
   });

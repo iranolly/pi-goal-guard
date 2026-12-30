@@ -10,7 +10,7 @@ import { recordError, readSessionDiagnostics, readLastError, logPath, sanitizeDi
 
 export const MARKER = "[Goal fact]";
 export const PRODUCT = "goal-guard";
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 const LIMITS = Object.freeze({
   goal: 300,

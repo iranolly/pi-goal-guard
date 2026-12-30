@@ -98,12 +98,38 @@ Pi 的“decision models”（模型类型 `classifier`）不用于聊天，也�
     }
   }
   ```
-  然后在 `models.decision` 填 `provider: "my-classifier"`、`model: "my-classifier-model"`。`contextWindow` 是 Pi `models.json` 的必填字段；System One 协议会在 `baseUrl` 后追加 `systemone`，所以代理 endpoint 通常把 `baseUrl` 写到 `/v1`（例如 `https://your-endpoint.example/v1` → `https://your-endpoint.example/v1/systemone`）。如果内置 `typesafe` 的密钥与你实际使用的代理 endpoint 不匹配，请像上面这样声明自己的 classifier provider。
+  然后在 `models.decision` 填 `provider: "my-classifier"`、`model: "my-classifier-model"`。`contextWindow` 是 Pi `models.json` 的必填字段；System One 协议会在 `baseUrl` 后追加 `systemone`，所以代理 endpoint 通常把 `baseUrl` 写到 `/v1`（例如 `https://your-endpoint.example/v1` → `https://your-endpoint.example/v1/systemone`）。
+- **复用已有 provider 的密钥**：如果分类模型和聊天模型走同一个网关/密钥（只是路径不同），可直接在已有 provider 的 `models` 里追加一个同 `id`、`type: "classifier"` 的条目，并用模型级 `baseUrl` 指向 System One 的 `/v1` 地址；不需要复制 `apiKey`，也不影响聊天模型：
+  ```json
+  {
+    "providers": {
+      "my-provider": {
+        "baseUrl": "https://your-endpoint.example",
+        "api": "openai-responses",
+        "apiKey": "$MY_API_KEY",
+        "models": [
+          { "id": "my-chat-model" },
+          {
+            "type": "classifier",
+            "id": "my-classifier-model",
+            "api": "typesafe-system-one",
+            "baseUrl": "https://your-endpoint.example/v1",
+            "contextWindow": 32768
+          }
+        ]
+      }
+    }
+  }
+  ```
+  如果内置 `typesafe` 的密钥与你实际使用的代理 endpoint 不匹配，请像上面这样声明自己的 classifier 条目/ provider。
 - **不想配分类模型**：删除 `models.decision`。扩展会改用 `models.review` 聊天模型输出 0–100 的 JSON 分数；少一个模型依赖，但初筛走聊天补全而非原生分类 API。
 
 ### 检查配置是否可用
 
-在会话中运行 `/goalguard-status`。它只读本地配置，不发外部请求，返回里包含：
+先运行 `/goalguard-doctor` 查看可读检查结果；需要机器可读细节时运行 `/goalguard-status`。两者都只读本地配置，不发外部请求。
+
+- `/goalguard-doctor` 用简短文本列出：配置文件是否有效、Guard 是否启用、`review`/`decision` 模型是否已在 Pi 中找到且配置认证、当前会话是否在允许列表、以及下一步修复建议。
+- `/goalguard-status` 返回完整 JSON，包含：
 
 - `configValid` / `configError`：配置文件是否存在、JSON 是否有效、必填字段是否齐全（如 `config_review_model_missing`、`config_root_mismatch`）。
 - `models`：当前读取到的 `review` / `decision` 选择。
@@ -135,7 +161,8 @@ Pi 的“decision models”（模型类型 `classifier`）不用于聊天，也�
 
 在允许的会话中可以使用：
 
-- `/goalguard-status`：查看本会话 Guard 本地状态、配置错误、模型可用性和修复提示（不含用户/答文原文，不外发）。
+- `/goalguard-doctor`：可读文本检查配置、模型可用性和下一步修复建议（不发外部请求）。
+- `/goalguard-status`：查看本会话 Guard 本地状态 JSON、配置错误、模型可用性和修复提示（不含用户/答文原文，不外发）。
 - `/goalguard-retry`：清除停用状态，下一轮重新尝试。
 - `/goalguard-revoke`：清除本会话目标记录并停止该会话外发。
 - `/goalguard-authorize off`：仅停止本会话外发（保留目标记录和配置）。
@@ -154,6 +181,7 @@ Pi 的“decision models”（模型类型 `classifier`）不用于聊天，也�
 - 未验证旧版 Pi（1.10 及更早）、非 Windows 平台，以及所有第三方 provider 的兼容性；自定义 classifier 需 Pi 支持对应 `api` 协议。
 - 独立复核仍可能误报/漏报；提醒是一次性 system 事实，不保证模型一定改正。防 prompt injection 不是绝对保证。
 - 1.x 只包含 Guard 扩展，不包含其他历史组件。公共 API/配置文件 schema 可能在后续 1.x 版本中演进；跨版本升级请先备份 `.pi/goal-guard/state/` 与 `.pi/goal-guard/config.json`。
+- 从 1.0.x 升级到 1.1+ 时，旧配置没有 `models` 块；请在 `config.json` 中添加 `models.review`（否则会报 `config_review_model_missing` 并保持 no-op）。从旧内部 Guard 迁移时，把旧配置改成新的 `.pi/goal-guard/config.json` 并停用旧扩展，避免两个 Guard 同时加载。
 
 ## License
 
